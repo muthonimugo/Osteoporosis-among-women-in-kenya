@@ -1,0 +1,295 @@
+---
+title: "Osteoporosis in Women Aged 50+ in Kenya"
+format:
+  html:
+    number-sections: true
+    toc: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## Summary
+
+This report examines osteoporosis in women aged 50 and over in Kenya by answering six questions.
+
+1. **County comparison:** Turkana and Kiambu showed no clear difference.
+2. **Associated factors:** Older age, lower BMI, low income and less education were linked to osteoporosis, with no clear rural and urban difference.
+3. **Screening tool:** Age and BMI alone gave only modest accuracy in choosing who should get a DXA scan.
+4. **Screening age:** Predicted risk reached 20% at about age 59 and 30% at about age 68.
+5. **Reference population:** A higher reference mean raised prevalence from 27.5% to 34.4%.
+6. **Follow-up after fracture:** Only 24% of women were assessed, with rural women less likely than urban women.
+
+## Question 1: Turkana and Kiambu
+
+**Question 1:** How common is osteoporosis among women aged 50+ in Turkana County, and how does it compare with Kiambu?
+
+**Summary comment:** The age-standardised rate was 33.7% in Turkana and 28.5% in Kiambu. After adjusting for age group, there was no clear difference between the counties (odds ratio about 1.3, with a 95% confidence interval that includes 1). Each county had only 100 women.
+
+## Why Turkana?
+
+Our search found no published osteoporosis study in Turkana, although this does not prove none exists. It is an arid, largely pastoralist county where food insecurity and undernutrition are concerns. It offers a setting for future research on calcium intake, dietary diversity, nutritional status and bone health.
+
+## Methods {#sec-methods}
+
+Osteoporosis was defined as a T-score of -2.5 or lower. We calculated crude, age-specific and age-standardised rates, using the age mix of all 4,700 women as the standard.
+
+```{r}
+library(dplyr)
+
+df <- read.csv("C:/Users/PC/Downloads/SIMULATED_osteoporosis_kenya.csv") |>
+  mutate(
+    osteo = status == "Osteoporosis",
+    age_group = if_else(age < 65, "50-64", "65+")
+  )
+
+weights <- df |>
+  count(age_group) |>
+  mutate(weight = n / sum(n))
+
+two <- df |> filter(county %in% c("Kiambu", "Turkana"))
+```
+
+## Results
+
+### Crude rates
+
+```{r}
+crude <- two |>
+  group_by(county) |>
+  summarise(cases = sum(osteo), women = n()) |>
+  rowwise() |>
+  mutate(
+    crude = 100 * cases / women,
+    lower = 100 * prop.test(cases, women)$conf.int[1],
+    upper = 100 * prop.test(cases, women)$conf.int[2]
+  ) |>
+  ungroup()
+
+knitr::kable(crude, digits = 1)
+```
+
+### Age-specific rates
+
+```{r}
+age_rates <- two |>
+  group_by(county, age_group) |>
+  summarise(cases = sum(osteo), women = n(),
+            rate = 100 * mean(osteo), .groups = "drop")
+
+knitr::kable(age_rates, digits = 1)
+```
+
+### Age-standardised rates
+
+```{r}
+standardised <- age_rates |>
+  left_join(select(weights, age_group, weight), by = "age_group") |>
+  group_by(county) |>
+  summarise(standardised = sum(rate * weight))
+
+knitr::kable(standardised, digits = 1)
+```
+
+### Comparison adjusted for age group
+
+```{r}
+m <- glm(osteo ~ county + age_group, family = binomial, data = two)
+
+knitr::kable(exp(cbind(OR = coef(m), confint(m)))[-1, ], digits = 2)
+```
+
+An odds ratio above 1 for `countyTurkana` means higher odds than in Kiambu. If its interval includes 1, the data do not show a clear difference.
+
+## Question 1 conclusion and limitations
+
+There was no convincing difference between the two counties. The samples are small and there are no calcium or dietary measures. A firm comparison needs DXA measurements from larger, comparable samples in both counties, with ethics approval.
+
+## Question 2: factors and residence
+
+**Question 2:** Which factors are associated with osteoporosis among women aged 50+, and do they differ between rural and urban women?
+
+**Summary comment:** Older age, lower BMI, low income (compared with high) and primary or no education (compared with tertiary) were associated with osteoporosis. Rates were similar for rural (27.4%) and urban women (27.8%), and there was no clear evidence that the associations differed by residence (p about 0.41).
+
+```{r}
+# All 4,700 women are used for question 2
+df2 <- df |>
+  mutate(
+    residence = factor(residence, levels = c("Urban", "Rural")),
+    income = factor(income, levels = c("High", "Middle", "Low")),
+    education = factor(education,
+      levels = c("Tertiary", "Secondary", "Primary", "None"))
+  )
+```
+
+### Rates by residence
+
+```{r}
+df2 |>
+  group_by(residence) |>
+  summarise(cases = sum(osteo), women = n(), rate = 100 * mean(osteo)) |>
+  knitr::kable(digits = 1)
+```
+
+### Associated factors (adjusted odds ratios)
+
+A factor is associated if its 95% confidence interval does not include 1.
+
+```{r}
+m1 <- glm(osteo ~ age + bmi + income + education + residence,
+          family = binomial, data = df2)
+
+knitr::kable(exp(cbind(OR = coef(m1), confint(m1)))[-1, ], digits = 2)
+```
+
+### Do the associations differ by residence?
+
+```{r}
+m2 <- glm(osteo ~ (age + bmi + income + education) * residence,
+          family = binomial, data = df2)
+
+anova(m1, m2, test = "Chisq")
+```
+
+A p-value below 0.05 would suggest that at least one association differs between rural and urban women.
+
+## Question 3: who should get a DXA scan first?
+
+**Question 3:** Can a short assessment identify women who should get a DXA scan first?
+
+The OSTA score needs body weight, which this dataset lacks, so we test a simple tool based on age and BMI.
+
+**Summary comment:** In the test half of the data, the tool found about 79% of women with osteoporosis but correctly ruled out only about 44% of those without it. About 62% would be referred for a scan, and the area under the curve was about 0.67. This is modest performance, and it is not ready for clinical use.
+
+```{r}
+# Build the tool on odd-numbered rows, test it on even-numbered rows
+train <- df[seq(1, nrow(df), 2), ]
+test  <- df[seq(2, nrow(df), 2), ]
+
+m3 <- glm(osteo ~ age + bmi, family = binomial, data = train)
+
+# Cut-off that catches about 80% of cases in the training data
+p_train <- predict(m3, type = "response")
+cutoff <- quantile(p_train[train$osteo], 0.20)
+
+test$prob <- predict(m3, newdata = test, type = "response")
+test$scan_first <- test$prob >= cutoff
+
+tab <- table(
+  scan_first = factor(test$scan_first, levels = c(TRUE, FALSE)),
+  osteoporosis = factor(test$osteo, levels = c(TRUE, FALSE))
+)
+tab
+
+c(
+  sensitivity = tab[1, 1] / sum(tab[, 1]),
+  specificity = tab[2, 2] / sum(tab[, 2]),
+  referred = mean(test$scan_first)
+) * 100
+
+# Area under the ROC curve
+library(pROC)
+pROC::auc(pROC::roc(test$osteo, test$prob))
+```
+
+## Heat map: age and BMI
+
+```{r}
+library(ggplot2)
+heat <- df |>
+  mutate(
+    age_band = cut(age, c(49, 59, 69, 79, Inf),
+                   labels = c("50-59", "60-69", "70-79", "80+")),
+    bmi_band = cut(bmi, c(0, 18.49, 24.99, 29.99, Inf),
+                   labels = c("Under 18.5", "18.5-24.9", "25-29.9", "30+"))
+  ) |>
+  group_by(age_band, bmi_band) |>
+  summarise(rate = 100 * mean(osteo), n = n(), .groups = "drop")
+
+ggplot(heat, aes(age_band, bmi_band, fill = rate)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = paste0(round(rate), "%\nn=", n))) +
+  scale_fill_gradient(low = "white", high = "red") +
+  labs(x = "Age group", y = "BMI", fill = "Rate (%)")
+```
+
+**Summary comment:** Rates were generally higher in older women and those with lower BMI.
+
+## Question 4: age and screening
+
+**Question 4:** At what age does predicted risk rise enough to justify screening?
+
+**Summary comment:** Predicted risk reached 20% at about age 59 and 30% at about age 68. These thresholds are examples only.
+
+```{r}
+library(splines)
+m4 <- glm(osteo ~ ns(age, 3), family = binomial, data = df)
+ages <- data.frame(age = 50:90)
+ages$risk <- predict(m4, newdata = ages, type = "response")
+min(ages$age[ages$risk >= 0.20])
+min(ages$age[ages$risk >= 0.30])
+
+ggplot(ages, aes(age, 100 * risk)) +
+  geom_line() +
+  geom_hline(yintercept = c(20, 30), linetype = "dotted") +
+  labs(x = "Age", y = "Risk (%)")
+```
+
+## Question 5: reference population
+
+**Question 5:** How much does the estimate change with a different reference population?
+
+**Summary comment:** With a hypothetical reference mean of 0.900, prevalence rose from 27.5% to 34.4%. This reference is invented to show the effect.
+
+```{r}
+df5 <- df |>
+  mutate(bmd = 0.858 + t_score * 0.120,
+         t_new = (bmd - 0.900) / 0.120,
+         new_osteo = round(t_new, 2) <= -2.5)
+table(original = df5$osteo, new = df5$new_osteo)
+
+q5 <- data.frame(reference = c("Original", "Hypothetical"),
+                 rate = 100 * c(mean(df5$osteo), mean(df5$new_osteo)))
+ggplot(q5, aes(reference, rate)) +
+  geom_col() +
+  labs(x = NULL, y = "Osteoporosis (%)")
+```
+
+## Question 6: assessment after fracture
+
+**Question 6:** What proportion of women with a low-impact fracture are later assessed for osteoporosis, and does this differ between rural and urban women?
+
+**Summary comment:** 110 of 455 women (24%) were assessed: 41% of urban and 18% of rural women. After adjusting for age and income, rural women still had lower odds of assessment (odds ratio about 0.32).
+
+```{r}
+f <- read.csv("C:/Users/PC/Downloads/SIMULATED_fracture_followup.csv") |> 
+  filter(fracture == "Yes") |>
+  mutate(done = assessed == "Yes",
+         income = factor(income, levels = c("High", "Middle", "Low")),
+         residence = factor(residence, levels = c("Urban", "Rural")))
+prop.test(sum(f$done), nrow(f))
+
+m6 <- glm(done ~ age + residence + income, family = binomial, data = f)
+exp(cbind(OR = coef(m6), confint(m6)))
+
+q6 <- f |>
+  group_by(residence) |>
+  summarise(rate = 100 * mean(done))
+ggplot(q6, aes(residence, rate)) +
+  geom_col() +
+  labs(x = NULL, y = "Assessed (%)")
+```
+
+## Overall conclusion
+
+Turkana and Kiambu showed no convincing difference. Age, BMI, income and education were associated with osteoporosis, with no clear rural and urban difference. A tool based on age and BMI had modest ability to select women for scanning. Predicted risk rose with age, and the choice of reference population changed the estimated prevalence. Few women were assessed after a fracture, particularly in rural areas.
+
+## Reference
+
+Sitati FC, Gichangi P, Obimbo MM (2020). Prevalence of osteoporosis and its associated factors among postmenopausal women in Kiambu County, Kenya: a household survey. *Archives of Osteoporosis*, 15, 31.
+
+## Data note
+
+**All data in this report are simulated for practice. The findings do not describe real women or counties and must not guide health decisions.** The differences by factors and residence reflect how the data were generated. The reference above was used to set the overall level of osteoporosis. The reference mean of 0.900 in Question 5 is hypothetical.
