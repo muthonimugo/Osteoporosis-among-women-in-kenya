@@ -6,6 +6,9 @@ format:
     number-sections: true
     toc: true
     embed-resources: true
+    code-fold: true
+    code-summary: "Show code"
+    code-tools: true    
 execute:
   echo: true
   warning: false
