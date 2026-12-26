@@ -1,5 +1,6 @@
 ---
 title: "Osteoporosis in Women Aged 50+ in Kenya"
+author: "Maureen Mugo"  
 format:
   html:
     number-sections: true
