@@ -1,0 +1,6 @@
+*.R     linguist-detectable=false
+*.r     linguist-detectable=false
+*.Rmd   linguist-detectable=false
+*.html  linguist-detectable=true
+*.html  linguist-generated=false
+*.html  linguist-vendored=false
